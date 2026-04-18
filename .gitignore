@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Environments
+.env
+.venv/
+venv/
+env/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Experiment outputs
+outputs/
+outputs_smoke/
+outputs_revised_smoke/
+outputs_llm_smoke/
+outputs_llm_test/
+
+# Logs
+*.log
