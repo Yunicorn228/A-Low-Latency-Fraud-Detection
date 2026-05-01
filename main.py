@@ -9,8 +9,8 @@ from typing import Callable, Dict, List
 
 import pandas as pd
 
-from config import HOLDOUT_SUB_FAMILIES, RANDOM_SEED
-from evaluation import (
+from agent_fraud.config import HOLDOUT_SUB_FAMILIES, RANDOM_SEED
+from agent_fraud.evaluation import (
     attack_family_breakdown,
     calibrate_policy_thresholds,
     compute_classification_metrics,
@@ -18,8 +18,8 @@ from evaluation import (
     measure_latency_ms_per_prefix,
 )
 from experiments import session_fragile as exp_session_fragile
-from features import build_prefix_dataframe, extract_session_features, get_behavioral_feature_columns, get_feature_group_columns
-from models import (
+from agent_fraud.features import build_prefix_dataframe, extract_session_features, get_behavioral_feature_columns, get_feature_group_columns
+from agent_fraud.models import (
     predict_prompt_only,
     predict_rule_baseline,
     predict_semantic_single_step,
@@ -30,9 +30,9 @@ from models import (
     train_sequence_window_baseline,
     train_structured_detector,
 )
-from planner import Planner
-from rule_filter import compute_rule_score, should_block
-from simulation import (
+from agent_fraud.planner import Planner
+from agent_fraud.rule_filter import compute_rule_score, should_block
+from agent_fraud.simulation import (
     Session,
     SessionGenerator,
     classify_action_event,

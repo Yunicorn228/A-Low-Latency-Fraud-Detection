@@ -43,15 +43,11 @@ python3 scripts/make_plots_session_fragile.py \
 | Path | Purpose |
 | --- | --- |
 | `main.py` | Entry point (`--experiment session_fragile`). |
+| `agent_fraud/` | Library: simulation, planner, features, fraud features, baselines, evaluation. |
 | `experiments/session_fragile.py` | End-to-end harness: data generation, training, evaluation. |
-| `simulation.py`, `planner.py`, `config_session_fragile.py` | Multi-turn agent simulator and attack templates. |
-| `features.py`, `fraud_features.py` | The 42 structured features in 5 groups. |
-| `models.py`, `models_llm.py` | XGBoost detector + Qwen3-4B and rule-filter baselines. |
-| `evaluation.py` | Threshold calibration, ASR reduction, latency, bootstrap CIs. |
 | `scripts/` | Plot generators and run wrappers. |
-| `outputs_session_fragile_qwen/` | Headline data (Table 3, Figure 4). |
-| `outputs_session_fragile_xlarge/` | Ablation data (Table 4, Figure 5). |
-| `figures/` | Figures included in the paper. |
+| `figures/` | Figures referenced by the paper and this README. |
+| `paper/` | LaTeX sources and the compiled paper PDF. |
 
 ## Attack families
 

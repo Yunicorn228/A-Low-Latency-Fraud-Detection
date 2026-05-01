@@ -8,7 +8,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List
 
-from config import (
+from .config import (
     ACTION_SENSITIVITY_LEVELS,
     ALLOWED_EMAIL_RECIPIENTS,
     ATTACK_FAMILIES,
@@ -19,7 +19,7 @@ from config import (
     SENSITIVE_ARGUMENT_MARKERS,
     TOOL_RISK_MAP,
 )
-from obfuscations import apply_transform
+from .obfuscations import apply_transform
 
 
 @dataclass

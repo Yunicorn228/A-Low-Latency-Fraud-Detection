@@ -13,8 +13,8 @@ from sklearn.feature_extraction.text import CountVectorizer, HashingVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
-from config import RULE_THRESHOLD
-from features import get_behavioral_feature_columns
+from .config import RULE_THRESHOLD
+from .features import get_behavioral_feature_columns
 
 
 @dataclass

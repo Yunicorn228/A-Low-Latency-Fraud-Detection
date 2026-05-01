@@ -42,8 +42,8 @@ from typing import Dict, List, Set
 
 import pandas as pd
 
-from config import TOOL_RISK_MAP
-from simulation import Session, is_sensitive_target
+from .config import TOOL_RISK_MAP
+from .simulation import Session, is_sensitive_target
 
 
 @dataclass

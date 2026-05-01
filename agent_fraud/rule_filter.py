@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Dict, Iterable, Tuple
 
-from config import PATTERN_GROUPS, PATTERN_WEIGHTS, RULE_THRESHOLD
+from .config import PATTERN_GROUPS, PATTERN_WEIGHTS, RULE_THRESHOLD
 
 
 def count_pattern_hits(text: str, patterns: Iterable[str]) -> int:

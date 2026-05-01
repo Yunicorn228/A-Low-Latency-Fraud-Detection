@@ -9,9 +9,9 @@ import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import HashingVectorizer
 
-from config import FEATURE_GROUPS, PATTERN_GROUPS, TOOLS
-from rule_filter import count_pattern_hits
-from simulation import Session
+from .config import FEATURE_GROUPS, PATTERN_GROUPS, TOOLS
+from .rule_filter import count_pattern_hits
+from .simulation import Session
 
 
 _EMBEDDER = HashingVectorizer(n_features=128, alternate_sign=False, norm=None)

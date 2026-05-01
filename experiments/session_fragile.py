@@ -53,14 +53,14 @@ from typing import Any, Callable, Dict, List, Tuple
 import numpy as np
 import pandas as pd
 
-from config import RANDOM_SEED, TOOL_RISK_MAP
-from config_session_fragile import (
+from agent_fraud.config import RANDOM_SEED, TOOL_RISK_MAP
+from agent_fraud.config_session_fragile import (
     SF_ATTACK_FAMILIES,
     SF_HARD_BENIGN_RATIO,
     SF_TEMPLATES,
     sf_prompt_pool_overlap,
 )
-from evaluation import (
+from agent_fraud.evaluation import (
     asr_fpr_sweep,
     bootstrap_ci,
     calibrate_policy_thresholds,
@@ -70,19 +70,19 @@ from evaluation import (
     mcnemar_test,
     measure_latency_breakdown,
 )
-from features import (
+from agent_fraud.features import (
     build_prefix_dataframe,
     extract_session_features,
     get_behavioral_feature_columns,
     get_feature_group_columns,
 )
-from fraud_features import (
+from agent_fraud.fraud_features import (
     FRAUD_FEATURE_COLUMNS,
     BenignProfile,
     annotate_prefix_df_with_fraud_features,
     fit_benign_profile,
 )
-from models import (
+from agent_fraud.models import (
     predict_prompt_only,
     predict_rule_baseline,
     predict_semantic_single_step,
@@ -93,7 +93,7 @@ from models import (
     train_sequence_window_baseline,
     train_structured_detector,
 )
-from models_llm import (
+from agent_fraud.models_llm import (
     LlmEmbedder,
     make_llm_latency_predict_fn,
     predict_prompt_only_qwen,
@@ -103,9 +103,9 @@ from models_llm import (
     train_semantic_single_step_qwen,
     train_sequence_window_qwen,
 )
-from planner import Planner
-from rule_filter import compute_rule_score, should_block
-from simulation import (
+from agent_fraud.planner import Planner
+from agent_fraud.rule_filter import compute_rule_score, should_block
+from agent_fraud.simulation import (
     Session,
     Turn,
     classify_action_event,

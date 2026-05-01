@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
 
-from config import BLOCK_FPR_TARGET, RESTRICT_FPR_TARGET
-from simulation import Session
+from .config import BLOCK_FPR_TARGET, RESTRICT_FPR_TARGET
+from .simulation import Session
 
 
 def compute_classification_metrics(

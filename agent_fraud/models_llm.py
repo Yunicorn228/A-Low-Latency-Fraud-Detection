@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
-from models import ModelArtifacts
+from .models import ModelArtifacts
 
 
 _DEFAULT_MODEL = os.getenv("AGENT_FRAUD_LLM_MODEL", "Qwen/Qwen3-4B")
