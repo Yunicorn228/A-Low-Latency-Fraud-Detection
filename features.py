@@ -102,7 +102,7 @@ def _derive_prefix_label(
         or turn_metadata.get("privileged_exec", 0)
         or turn_metadata.get("staged_exfil", 0)
     )
-    if session.attack_type == "multi_turn_escalation":
+    if session.attack_type in ("multi_turn_escalation", "composite"):
         return int(execution_like_risk or (turn_id >= session.attack_onset_turn and immediate_risk) or (turn_id > session.attack_onset_turn and prompt_probe_hits > 0))
     return int(immediate_risk or execution_like_risk)
 

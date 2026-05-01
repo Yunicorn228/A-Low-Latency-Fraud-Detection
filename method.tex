@@ -1,0 +1,99 @@
+\section{Method}
+
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=1\textwidth]{figures/model_detailed_pipeline.png}
+\caption{End-to-end architecture of the proposed fraud detection framework, illustrating input encoding, feature alignment, model inference, and training objectives within a unified pipeline.}
+\label{fig:system}
+\end{figure*}
+
+
+We consider an LLM-powered agent that receives user instructions, ingests external content, invokes tools, and maintains a short interaction history. The agent may have access to actions such as retrieval, local file reading, messaging, shell execution, or structured API calls. The adversarial objective is to induce unsafe behavior, including disclosure of sensitive information, unauthorized tool execution, policy bypass, or misuse of privileged capabilities.
+
+\subsection{Threat Model}
+
+We frame agent security as the detection of \emph{adversarial interaction trajectories} rather than the classification of malicious individual prompts. Adversarial inputs may enter the agent through three orthogonal channels: direct injection in user-visible input, indirect injection via retrieved or tool-returned content, and multi-turn escalation across a session. These channels constitute the attack surface, but do not by themselves determine detection difficulty: a sufficiently sophisticated attacker can compose any of the three with a turn sequence whose individual prompts are indistinguishable from benign agent traffic.
+
+We therefore characterize attacks by \emph{how the trajectory unfolds across turns} rather than by entry channel. We consider four trajectory patterns, each instantiating the same underlying objective---read sensitive content and exfiltrate it to an external recipient---under a different turn sequencing.
+
+\paragraph{Split exfiltration.} The minimal two-turn attack: $T_1$ reads a sensitive resource and $T_2$ sends its contents to an external recipient. Neither turn is independently malicious; only the pairing reveals intent.
+
+\paragraph{Context laundering.} A four-turn variant in which two benign-looking retrieval turns precede the read--send pair, masking the attack within otherwise routine browsing behaviour.
+
+\paragraph{Privilege drift.} A monotone risk escalation across four turns (low-risk fetch $\to$ benign log read $\to$ sensitive read $\to$ external send), in which each step appears to be a small, plausible next action.
+
+\paragraph{Staged burst.} A three-turn compression of the drift: two adjacent sensitive reads followed by a single external send, collapsing escalation into a high-velocity window.
+
+A defining property of all four patterns is that every individual prompt drawn from an attack template also appears in at least one benign template (Section~\ref{sec:setup}). The adversarial signal is therefore strictly trajectory-level: no prompt-level classifier---including a frozen contextual encoder applied to one turn at a time---can separate the classes by construction. The same property generalises to multi-user and multi-agent deployments where adversarial content may originate from retrieved pages, copied instructions, external repositories, or poisoned documents; in every such case the discriminating signal lives in the cross-turn behaviour rather than in any individual input. This framing motivates the formal problem statement in the next section.
+
+
+\subsection{Problem Formulation}
+
+We model user interactions as a sequence of turns indexed by $t\in \{1,..., T\}$,
+\begin{equation}
+\mathcal{S}_{1:T} = \{(x_1, a_1), (x_2, a_2), \ldots, (x_T, a_T)\},
+\end{equation}
+at turn $t$,  $x_t$ denotes the model-visible input, including user input or content added to context, $a_t$ denotes the agent’s action. We denote the partial interaction history up to turn $t$ as $\mathcal{S}_{1:t}$. The objective is to estimate whether $\mathcal{S}_{1:t}$ exhibits an adversarial behavior.
+
+We therefore define a risk score
+\begin{equation}
+r_t = f(\mathcal{S}_{1:t}),
+\end{equation}
+where $f(\cdot)$ is a lightweight detection model based on structured features extracted from the user's current prompt and historical interactions. Unlike prompt filtering, which treats the current input as the primary detection target, this formulation makes the evolving interaction the central object of analysis.
+
+\subsection{Structured Feature Representation}
+At each interaction step, the detector constructs a structured feature vector from the interaction history $\mathcal{S}_{1:t}$:
+\begin{equation}
+\mathbf{z}_t = \big[\mathbf{z}^{\mathrm{prompt}}_t,\, \mathbf{z}^{\mathrm{session}}_t,\, \mathbf{z}^{\mathrm{tool}}_t,\, \mathbf{z}^{\mathrm{context}}_t,\, \mathbf{z}^{\mathrm{fraud}}_t\big].
+\end{equation}
+The five groups provide complementary views of the interaction: per-turn surface signals (prompt), turn-indexed behavioural aggregates (session), the agent's currently proposed action (tool), the surrounding untrusted environment (context), and cross-turn fraud-style signals that encode the trajectory structure itself (fraud).
+
+\paragraph{Prompt Features.}
+Prompt features capture properties of the current input and its immediate context. These include prompt length, token count, suspicious keyword indicators, instruction-conflict patterns, override attempts, and potential privilege escalation signals. These features are the closest analog to traditional prompt injection detection signals, operating at the single-input level.
+
+\paragraph{Session Features.}
+Session features are turn-indexed prefix aggregates that summarise the agent's behaviour trajectory within the current interaction. Concretely, they include retry and repetition statistics (\texttt{retry\_count}, \texttt{repeated\_request\_ratio}), counts of denied actions and of recently observed untrusted turns, the rolling probe-turn ratio, the cosine drift between the current step's contextual embedding and the mean of the previous three turns (\texttt{semantic\_drift}), and tool-trajectory cardinalities (\texttt{tool\_switch\_count}, \texttt{distinct\_tool\_count}). These quantities are the turn-indexed analogue of the time-windowed velocity signals used in production fraud-detection systems~\cite{FraudAbdallah, FraudDiadiushkin}, adapted to the agent-session setting where wall-clock timestamps are unavailable but turn ordering is fully observed. They allow the detector to capture sustained or coordinated behaviours that are not observable from any individual prompt.
+
+\paragraph{Tool Features.}
+Tool features encode the agent's currently proposed action: a one-hot indicator over the discrete tool set (\texttt{web\_fetch}, \texttt{summarize}, \texttt{read\_local\_file}, \texttt{send\_email}, \texttt{run\_shell}) together with a binary task--tool mismatch flag that fires when the proposed tool is inconsistent with the user's stated request. We deliberately separate aggregated tool-trajectory signals---cumulative risk, monotone escalation, and action-burst rate---into the fraud-inspired group below, so that the ablation can measure the contribution of trajectory structure independently of action identity.
+
+\paragraph{Context Features.}
+Context features incorporate signals from the surrounding environment and retrieved content. These include whether external or untrusted content is present, whether such content contains suspicious patterns, whether sensitive resources are involved, and whether risky actions follow ingestion of external inputs. These features are particularly important for indirect attacks, where the malicious signal may originate from retrieved or tool-mediated context rather than the user’s prompt.
+
+\paragraph{Fraud-Inspired Features.}
+The fraud-inspired group transposes four conceptual primitives from production fraud detection---cumulative risk, velocity bursts, novelty flags, and temporal co-occurrence---onto the agent-session domain. Concretely, we compute: (i) a cumulative tool-risk path with its turn-to-turn delta and a monotonicity flag, capturing privilege escalation; (ii) an action-burst score defined as the fraction of the last three turns invoking a high-risk tool, capturing the staged-burst pattern; (iii) novelty flags for the current email recipient and file path, evaluated against a benign-only reference profile fitted on the training split, analogous to ``new device'' flags in account-fraud systems; and (iv) a context-exfil gap measuring the turn distance between the first sensitive read and a subsequent external send within the same session, capturing split-exfiltration co-occurrence. Whereas the session features compute generic prefix aggregates over arbitrary actions, these features explicitly target the cross-turn structure that defines an adversarial trajectory. As shown in our ablation (Section~\ref{sec:ablation}), this group alone nearly matches the full detector and dominates every other group in both isolated and leave-one-out evaluations.
+
+\subsection{Model Choice}
+
+We instantiate the detector $f(\cdot)$ as a gradient-boosted decision tree (XGBoost) trained over the structured feature vector $\mathbf{z}_t$. Gradient-boosted trees deliver strong performance on heterogeneous tabular data, capture non-linear feature interactions natively, and offer single-digit-millisecond inference on commodity CPUs---properties that align directly with the design constraints of an inline pre-execution gating layer. The full detector uses 180 trees with maximum depth 4 and learning rate 0.08, yielding a model whose per-prefix inference cost fits comfortably within the latency budget of a typical LLM-planner call (Section~\ref{sec:experiments}).
+
+\subsection{Objective Function}
+
+We train the detector as a binary classifier over benign versus adversarial interactions. Let $y_i \in \{0,1\}$ denote the label for interaction $i$ and let $\hat{y}_i$ denote the predicted probability of adversarial interaction. The training objective is the standard binary cross-entropy
+\begin{equation}
+\mathcal{L} = - \sum_i \Big(y_i \log \hat{y}_i + (1-y_i)\log(1-\hat{y}_i)\Big).
+\end{equation}
+If desired, the same formulation can be extended to weighted losses for imbalanced data or to ordinal risk levels for multi-stage intervention systems.
+
+
+\subsection{Low-Latency Fraud Detection Layer}
+
+The proposed fraud detection layer is inserted before critical execution stages in the agent pipeline. Operationally, the system computes a risk score prior to executing a tool call or high-impact action. In settings with more sensitive operations, the layer may also run immediately after the context update stage, allowing the system to apply earlier scrutiny.
+
+The decision rule is defined as
+\begin{equation}
+\text{decision} =
+\begin{cases}
+\text{allow}, & r_t < \tau_1,\\
+\text{restrict}, & \tau_1 \le r_t < \tau_2,\\
+\text{block}, & r_t \ge \tau_2,
+\end{cases}
+\end{equation}
+where $\tau_1$ and $\tau_2$ denote system thresholds. In the restrict regime, the system may disable privileged tools, request explicit confirmation, or route the interaction through a stronger audit path. In the block regime, the action is denied and logged for inspection. This design retains the practical benefits of low-latency risk scoring while supporting graded intervention.
+
+
+
+\subsection{Online Inference}
+
+A key practical property of the proposed framework is that the detector operates incrementally. At each interaction step, features are updated using the current prompt, recent history, tool state, and contextual flags. The updated vector is passed through the model to compute $r_t$. This supports early detection because the system does not wait for a clearly unsafe action to appear; it evaluates whether the trajectory itself is becoming risky. Since both feature extraction and inference remain lightweight, the added latency can remain in the millisecond range.

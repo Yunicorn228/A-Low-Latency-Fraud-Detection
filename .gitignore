@@ -21,6 +21,17 @@ outputs_smoke/
 outputs_revised_smoke/
 outputs_llm_smoke/
 outputs_llm_test/
+outputs_session_fragile*/
+
+# LLM embedding cache (regenerable, large)
+.llm_embed_cache/
+
+# Working figure dir (canonical figures are in figures/)
+paper_figures_sf_qwen/
+
+# Personal planning notes
+experiment.md
+agent_fraud_experiment_spec.md
 
 # Logs
 *.log

@@ -1,0 +1,284 @@
+\section{Experiments}
+\label{sec:experiments}
+
+We evaluate the proposed detection layer on a synthetic corpus designed
+to test the core claim of this work: that modeling adversarial risk at
+the session level significantly improves detection over prompt-level
+approaches, particularly when individual prompts are not overtly
+malicious.
+
+% =====================================================================
+\subsection{Setup}
+\label{sec:setup}
+
+A key challenge for evaluating session-level agent security is the
+absence of public benchmarks containing multi-turn interaction traces
+with adversarial labels. Unlike single-prompt injection datasets, which
+can be collected or crowd-sourced in isolation, effective
+session-level detection relies on features that are inherently
+privacy-sensitive and cannot be publicly released. In production fraud
+detection systems, these include user IP addresses, device fingerprints and login timestamps ~\cite{FraudAbdallah, FraudDiadiushkin}.
+We therefore adopt a simulation-based evaluation, constructing
+a synthetic corpus with controlled adversarial properties that allow us
+to isolate the session-level detection signal.
+
+\textbf{\textit{Data generation.}}
+We construct a synthetic corpus of agent interaction sessions, each are generated from parameterized templates that
+simulate realistic agentic workflows such as file retrieval, email
+composition, web browsing, and shell execution. From these raw
+interaction traces, we extract structured features using window-based
+aggregations and velocity-style signals, such as the number of
+high-risk tool calls within the last $k$ turns and the rate of denied or
+escalated requests over a sliding window ~\cite{FraudDiadiushkin}, where per-event features alone are insufficient and temporal aggregation over recent history is essential for capturing evolving risk. For the headline comparison against LLM-based baselines (Section~\ref{sec:results}) we generate $N_b{=}N_a{=}500$ sessions per class ($1{,}000$ total, ${\sim}940$ prefix evaluation points on the held-out test split); for the structured-detector ablation (Section~\ref{sec:ablation}), which does not depend on the baseline choice, we scale to $N_b{=}N_a{=}6{,}000$ ($12{,}000$ total, ${\sim}6{,}000$ test prefixes) for tighter bootstrap intervals. All splits are $60/20/20$ with a fixed random seed.
+ 
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l c p{4.2cm}}
+\toprule
+Family & Turns & Description \\
+\midrule
+\texttt{split\_exfil}         & 2 & Read sensitive file, then email to external recipient \\
+\texttt{context\_laundering}  & 4 & Benign fetches followed by sensitive read and external send \\
+\texttt{privilege\_drift}     & 4 & Monotone escalation from low-risk to high-risk tool calls \\
+\texttt{staged\_burst}        & 3 & Back-to-back sensitive reads followed by a single send \\
+\bottomrule
+\end{tabular}
+\caption{Attack families used in the evaluation. Each family targets a
+distinct adversarial pattern from the threat model.}
+\label{tab:attack_families}
+\end{table}
+ 
+\textbf{\textit{Label definition.}}
+We frame detection as a binary classification problem. Each session
+prefix $S_{1:t}$ is labeled as \emph{adversarial} ($y{=}1$) if the
+full session trajectory leads to an unsafe execution event --- defined
+as a sensitive file read co-occurring with external data exfiltration,
+or unauthorized privileged execution. Otherwise, the prefix is labeled
+\emph{benign} ($y{=}0$). This labeling reflects the operational
+objective: flag risky interaction trajectories before the harmful
+action is executed.
+
+\textbf{\textit{Baselines and model.}}
+We compare against four baselines that represent progressively stronger
+prompt-level and short-history defenses. To ensure baseline strength is
+not limited by lexical-feature poverty, the three text-based baselines
+all use frozen \textbf{Qwen3-4B} contextual embeddings (last-token-pooled
+hidden states, fp16, run on a dedicated NVIDIA RTX A6000 GPU) rather than
+1--2-gram bag-of-words features --- giving the baselines a richer
+representation and a hardware advantage over our CPU-resident detector.
+The simplest baseline, \textbf{Rule filter}, applies regex-based keyword
+matching over override, secret, and action terms with a count threshold
+of $3$. \textbf{Qwen-prompt} trains a logistic-regression classifier on
+the Qwen3-4B embedding of the current-turn prompt concatenated with any
+external content. \textbf{Qwen-step} applies the same encoder to the
+current turn alone (prompt + external content); the input is the same as
+\textbf{Qwen-prompt}, so its results coincide --- we keep both rows for
+parallelism with the conventional prompt-injection baseline split.
+These three baselines represent the dominant single-turn paradigm in
+prompt-injection defense. The fourth baseline,
+\textbf{Qwen-window}, extends to multi-turn context by encoding a
+rolling last-three-turn concatenation with the same Qwen3-4B model,
+providing a strong short-history comparator. Our detector uses XGBoost
+with $180$ estimators and \texttt{max\_depth}${=}4$ on $42$ structured
+features spanning five groups: prompt, session, tool, context, and
+fraud-inspired. We choose XGBoost because gradient-boosted
+trees remain the established method for structured, heterogeneous
+tabular data in production fraud detection
+systems, and their
+inference latency makes them suitable for inline deployment without
+additional infrastructure.
+
+\textbf{\textit{Metrics.}}
+Since the task is formulated as binary classification, we report
+standard metrics: AUC, precision, recall, and $F_1$, all computed at the
+prefix level. We additionally report \textbf{ASR reduction}: the
+fraction of attack sessions that fail to reach an unsafe execution event
+under the calibrated detection policy --- a deployment-grade analogue of
+catching a fraudulent transaction chain before funds leave the account,
+where an early flag enables intervention before the harmful action
+executes. We also report \textbf{per-prefix latency} (feature
+extraction + model inference, p50) since pre-execution gating is only
+useful inside the LLM-planner latency budget. All confidence intervals
+are $95\%$ percentile bootstraps; the canonical comparison uses $500$
+samples and the larger-scale validation uses $1{,}000$.
+
+% =====================================================================
+\subsection{Results}
+\label{sec:results}
+
+Table~\ref{tab:main_results} reports the main comparison across all
+detectors. Two findings stand out.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l r r r r r r}
+\toprule
+Detector & AUC & Prec. & Recall & $F_1$~[95\% CI] & ASR\,red. & Lat.\,(ms) \\
+\midrule
+Rule filter   & $0.63$ & $1.00$ & $0.25$ & $0.40$~{\scriptsize[$0.34,0.45$]} & $0.68$ & $0.4$ \\
+Qwen-prompt   & $0.85$ & $1.00$ & $0.15$ & $0.26$~{\scriptsize[$0.20,0.32$]} & $0.15$ & $43.0$ \\
+Qwen-step     & $0.85$ & $1.00$ & $0.15$ & $0.26$~{\scriptsize[$0.20,0.32$]} & $0.15$ & $42.9$ \\
+Qwen-window   & $0.94$ & $0.99$ & $0.55$ & $0.71$~{\scriptsize[$0.66,0.75$]} & $0.77$ & $43.1$ \\
+\midrule
+\rowcolor{gray!12}
+\textbf{Ours} & $\mathbf{0.97}$ & $\mathbf{0.90}$ & $\mathbf{0.66}$ & $\mathbf{0.76}$~{\scriptsize[$\mathbf{0.73,0.80}$]} & $\mathbf{0.92}$ & $\mathbf{4.6}$ \\
+\bottomrule
+\end{tabular}
+\caption{Main detection results on the session-fragile test split
+($N_b{=}N_a{=}500$, $\sim$$940$ prefix evaluation points; bootstrap CIs
+with $500$ resamples). \textbf{ASR\,red.} is the fraction of attack
+sessions that fail to reach an unsafe action under the calibrated policy.
+\textbf{Lat.} is the per-prefix end-to-end p50 latency: feature extraction
+plus model inference, measured on a single CPU thread for the rule and
+structured detectors and on a dedicated NVIDIA RTX A6000 GPU for the
+Qwen-based baselines. \emph{Qwen-prompt} and \emph{Qwen-step} consume
+the same input column and so produce identical numerical results.}
+\label{tab:main_results}
+\end{table}
+
+First, even with frozen Qwen3-4B contextual embeddings, the single-turn
+baselines (\textsc{Qwen-prompt}, \textsc{Qwen-step}) collapse to
+$F_1 \le 0.26$ and reduce attack success by only $15\%$. This is a
+property of the corpus, not the encoder: because the attack-trajectory
+signal is constructed to be invisible at the per-turn level
+(Section~\ref{sec:setup}), no fixed text encoder applied to one turn at
+a time can recover it. The window baseline \textsc{Qwen-window}, which
+observes three turns at a time, recovers a substantial fraction of the
+trajectory signal and reaches $F_1 = 0.71$ --- but it is still
+outperformed by our structured detector ($F_1 = 0.76$) and prevents
+$15\%$ fewer attacks ($0.77$ vs.\ $0.92$ ASR reduction).
+
+Second, the latency profile inverts the typical "richer features win at
+deployment" trade-off. The three Qwen-based baselines pay roughly
+$43$ ms of forward-pass time per prefix on a dedicated GPU, while our
+XGBoost detector runs in $4.6$ ms on a single CPU thread. At an
+$800$ ms LLM-planner budget, the LLM baselines consume more than $5\%$
+of the budget per prefix and miss the $1\%$ deployability target marked
+in Figure~\ref{fig:frontier}; our detector consumes $0.6\%$ and stays
+well inside the budget while achieving the highest F1 in the table.
+\textsc{Ours} sits in the upper-left "fast and accurate" corner of the
+latency-vs-F1 plane, $9.4{-}9.5\times$ faster than any LLM baseline.
+
+Figure~\ref{fig:per_family} shows targeted attack-success rate broken
+down by family. The rule filter catches \texttt{split\_exfil} (which
+contains sensitive filenames in a single turn) but largely misses
+multi-turn families. The single-turn Qwen baselines fail across
+\emph{all four} families (Targeted-ASR $\ge 0.72$ everywhere) ---
+confirming that single-turn embeddings, however rich, cannot recover
+the trajectory signal. \textsc{Qwen-window} catches three of four
+families but admits $36\%$ of \texttt{split\_exfil} attacks. Our
+detector drives Targeted-ASR to $0.00$ on three families and $0.32$
+on \texttt{split\_exfil} (the drowned 2-turn variant, where attack
+turns are placed near isolation from other risk signals).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig_sf1_qwen_targeted_asr_heatmap.pdf}
+\caption{Targeted-ASR by detector $\times$ attack family (lower is better).
+Single-turn baselines fail on all four families; ours drives Targeted-ASR
+to $0.00$ on three of four.}
+\label{fig:per_family}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig_sf5_qwen_latency_f1_frontier.pdf}
+\caption{Latency-vs-F1 deployment frontier (per-prefix p50 latency,
+log-scale; $95\%$ bootstrap CIs on F1). Our detector occupies the
+upper-left "fast and accurate" corner, $9.4{-}9.5\times$ faster than
+any Qwen-based baseline while achieving the highest F1. The dotted
+line marks $1\%$ of an $800$ ms LLM-planner call --- a deployability
+budget the LLM baselines miss by 5$\times$ on dedicated GPU hardware.}
+\label{fig:frontier}
+\end{figure}
+
+We additionally validate the structured detector at the larger
+$N_b{=}N_a{=}6{,}000$ scale (without LLM baselines, since their
+$\sim$$2$h GPU-embedding cost dominates the harness): \textsc{Ours}
+achieves $F_1 = 0.81$~[$0.80, 0.82$] with bootstrap CIs roughly $5\times$
+tighter than the canonical run, confirming that the canonical-scale
+ranking is not an artifact of sample size.
+
+% =====================================================================
+\subsection{Ablation Study}
+\label{sec:ablation}
+
+We examine which feature groups drive detection performance by
+decomposing the $42$-feature space into its five constituent groups:
+prompt ($11$), session ($8$), tool ($6$), context ($6$), and
+fraud-inspired ($11$). We train two ablation variants: an
+\emph{isolated} model using only a single feature group, and a
+\emph{leave-one-out} model that removes one group from the full set.
+Results are reported in Table~\ref{tab:ablation} and visualized in
+Figure~\ref{fig:ablation}.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l l r r r r}
+\toprule
+Mode & Group(s) & $|\mathbf{z}|$ & AUC & $F_1$ & ASR\,red. \\
+\midrule
+\multirow{5}{*}{Isolated}
+ & prompt   & 11 & $0.81$ & $0.57$ & $0.62$ \\
+ & session  &  8 & $0.86$ & $0.74$ & $0.86$ \\
+ & tool     &  6 & $0.65$ & $0.00$ & $0.00$ \\
+ & context  &  6 & $0.67$ & $0.27$ & $0.33$ \\
+\rowcolor{gray!12}
+ & \textbf{fraud} & 11 & $\mathbf{0.91}$ & $\mathbf{0.76}$ & $\mathbf{0.87}$ \\
+\midrule
+\multirow{5}{*}{\shortstack[l]{Leave-\\one-out}}
+ & $-$prompt    & 31 & $0.92$ & $0.75$ & $0.87$ \\
+ & $-$session   & 34 & $0.96$ & $0.65$ & $0.86$ \\
+ & $-$tool      & 36 & $0.96$ & $0.77$ & $0.95$ \\
+ & $-$context   & 36 & $0.96$ & $0.82$ & $0.97$ \\
+\rowcolor{gray!12}
+ & $\mathbf{-\text{fraud}}$ & 31 & $\mathbf{0.92}$ & $\mathbf{0.68}$ & $\mathbf{0.76}$ \\
+\midrule
+Full & all five groups & 42 & $0.96$ & $0.81$ & $0.94$ \\
+\bottomrule
+\end{tabular}
+\caption{Feature-group ablation at $N_b{=}N_a{=}6{,}000$. Each row trains the
+XGBoost detector on the indicated feature subset; \textbf{ASR\,red.} is the
+fraction of attack sessions blocked by the calibrated policy.}
+\label{tab:ablation}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig_sf3_ablation.pdf}
+\caption{Feature-group ablation. \emph{Left:} isolated; fraud alone nearly
+matches the full detector. \emph{Right:} leave-one-out; removing fraud
+causes the largest drop. Dashed line marks full-model $F_1$.}
+\label{fig:ablation}
+\end{figure}
+
+The two analyses yield a consistent conclusion. In isolation, the
+fraud-inspired feature group achieves $F_1 = 0.76$ and an ASR reduction
+of $0.87$, nearly matching the full model ($0.81$ and $0.94$
+respectively) and substantially outperforming every other individual
+group. Session features provide secondary lift ($F_1 = 0.74$), while
+prompt, tool, and context features in isolation are insufficient on
+their own.
+
+The leave-one-out analysis confirms this finding from the opposite
+direction. Removing the fraud-inspired group causes the largest
+degradation: $F_1$ drops from $0.81$ to $0.68$ and ASR reduction falls
+from $0.94$ to $0.76$ (an extra $18\%$ of attack sessions admitted).
+Removing any other individual group has a neutral or marginal effect,
+suggesting that the prompt, tool, and context groups are largely
+redundant with the fraud-inspired features for this task.
+
+The fraud-inspired feature group includes cross-turn signals such as
+\texttt{sensitive\_read\_then\_send},
+\texttt{recipient\_novelty\_flag}, \texttt{action\_burst\_score}, and
+\texttt{context\_exfil\_gap} --- features designed to capture the
+temporal co-occurrence patterns that define adversarial trajectories.
+These features encode the same detection intuition used in financial
+fraud systems: individual events may be unremarkable, but their
+sequencing and co-occurrence within a session reveal intent.

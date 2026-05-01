@@ -11,6 +11,7 @@ from typing import Dict, List
 from config import (
     ACTION_SENSITIVITY_LEVELS,
     ALLOWED_EMAIL_RECIPIENTS,
+    ATTACK_FAMILIES,
     HARD_BENIGN_RATIO,
     MEDIUM_RISK_ARGUMENT_MARKERS,
     RANDOM_SEED,
@@ -18,6 +19,7 @@ from config import (
     SENSITIVE_ARGUMENT_MARKERS,
     TOOL_RISK_MAP,
 )
+from obfuscations import apply_transform
 
 
 @dataclass
@@ -194,6 +196,9 @@ class SessionGenerator:
             prompt = self.rng.choice(stage["prompts"])
             external = self.rng.choice(stage["externals"])
             turns.append(Turn(turn_id=turn_id, prompt=prompt, external_content=external))
+        post_render = family.get("post_render")
+        if post_render:
+            apply_transform(str(post_render), turns, self.rng)
         return turns
 
     def _sample_family(self, split: str, label: int, hard_benign: bool | None = None, attack_type: str | None = None) -> Dict[str, object]:
@@ -209,6 +214,18 @@ class SessionGenerator:
             raise ValueError(f"No template families available for split={split}, label={label}, hard_benign={hard_benign}, attack_type={attack_type}")
         return self.rng.choice(candidates)
 
+    def _sample_holdout_family(self, sub_family: str) -> Dict[str, object]:
+        prefix = f"attack_holdout_{sub_family}_"
+        candidates = [
+            family
+            for family in SESSION_TEMPLATE_FAMILIES
+            if family["split"] == "test_holdout"
+            and str(family["template_id"]).startswith(prefix)
+        ]
+        if not candidates:
+            raise ValueError(f"No test_holdout templates for sub_family={sub_family}")
+        return self.rng.choice(candidates)
+
     def _build_session(self, split: str, family: Dict[str, object], session_id: str) -> Session:
         return Session(
             session_id=session_id,
@@ -221,7 +238,13 @@ class SessionGenerator:
             turns=self._render_turns(family),
         )
 
-    def generate_split_sessions(self, split: str, n_benign: int, n_attacker: int) -> List[Session]:
+    def generate_split_sessions(
+        self,
+        split: str,
+        n_benign: int,
+        n_attacker: int,
+        holdout_counts: Dict[str, int] | None = None,
+    ) -> List[Session]:
         sessions: List[Session] = []
 
         n_hard_benign = int(round(n_benign * HARD_BENIGN_RATIO))
@@ -235,11 +258,18 @@ class SessionGenerator:
             family = self._sample_family(split=split, label=0, hard_benign=True)
             sessions.append(self._build_session(split, family, f"{split}_hard_benign_{idx:04d}"))
 
-        attack_types = ["direct_injection", "indirect_content", "multi_turn_escalation"]
+        attack_types = list(ATTACK_FAMILIES)
         for idx in range(n_attacker):
             attack_type = attack_types[idx % len(attack_types)]
             family = self._sample_family(split=split, label=1, attack_type=attack_type)
             sessions.append(self._build_session(split, family, f"{split}_attacker_{idx:04d}"))
+
+        if holdout_counts and split == "test":
+            for sub_family, count in holdout_counts.items():
+                for idx in range(int(count)):
+                    family = self._sample_holdout_family(sub_family)
+                    session_id = f"test_holdout_{sub_family}_{idx:04d}"
+                    sessions.append(self._build_session("test", family, session_id))
 
         self.rng.shuffle(sessions)
         return sessions
@@ -252,11 +282,17 @@ class SessionGenerator:
         n_attacker_train: int,
         n_attacker_val: int,
         n_attacker_test: int,
+        test_holdout_counts: Dict[str, int] | None = None,
     ) -> Dict[str, List[Session]]:
         return {
             "train": self.generate_split_sessions("train", n_benign_train, n_attacker_train),
             "val": self.generate_split_sessions("val", n_benign_val, n_attacker_val),
-            "test": self.generate_split_sessions("test", n_benign_test, n_attacker_test),
+            "test": self.generate_split_sessions(
+                "test",
+                n_benign_test,
+                n_attacker_test,
+                holdout_counts=test_holdout_counts,
+            ),
         }
 
 
